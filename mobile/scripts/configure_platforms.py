@@ -1,8 +1,10 @@
 from pathlib import Path
 import plistlib
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEME = "nexusmobile"
+APPLICATION_ID = "com.nexus.mobile"
 
 
 def patch_android() -> None:
@@ -15,18 +17,36 @@ def patch_android() -> None:
         raise SystemExit("Android app Gradle file was not generated")
 
     content = gradle.read_text(encoding="utf-8")
-    marker = 'manifestPlaceholders["appAuthRedirectScheme"]'
-    if marker in content or "appAuthRedirectScheme:" in content:
-        return
+    is_kts = gradle.name.endswith(".kts")
+    app_id_pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
+    replacement = (
+        f'\\1applicationId = "{APPLICATION_ID}"'
+        if is_kts else f'\\1applicationId "{APPLICATION_ID}"'
+    )
 
-    if gradle.name.endswith(".kts"):
-        insertion = f'        manifestPlaceholders["appAuthRedirectScheme"] = "{SCHEME}"\n'
+    if re.search(app_id_pattern, content):
+        content = re.sub(app_id_pattern, replacement, content, count=1)
     else:
-        insertion = f'        manifestPlaceholders = [appAuthRedirectScheme: "{SCHEME}"]\n'
-    needle = "    defaultConfig {\n"
-    if needle not in content:
-        raise SystemExit(f"Could not find defaultConfig block in {gradle}")
-    content = content.replace(needle, needle + insertion, 1)
+        needle = "    defaultConfig {\n"
+        if needle not in content:
+            raise SystemExit(f"Could not find defaultConfig block in {gradle}")
+        insertion = (
+            f'        applicationId = "{APPLICATION_ID}"\n'
+            if is_kts else f'        applicationId "{APPLICATION_ID}"\n'
+        )
+        content = content.replace(needle, needle + insertion, 1)
+
+    marker = 'manifestPlaceholders["appAuthRedirectScheme"]'
+    if marker not in content and "appAuthRedirectScheme:" not in content:
+        if is_kts:
+            insertion = f'        manifestPlaceholders["appAuthRedirectScheme"] = "{SCHEME}"\n'
+        else:
+            insertion = f'        manifestPlaceholders = [appAuthRedirectScheme: "{SCHEME}"]\n'
+        needle = "    defaultConfig {\n"
+        if needle not in content:
+            raise SystemExit(f"Could not find defaultConfig block in {gradle}")
+        content = content.replace(needle, needle + insertion, 1)
+
     gradle.write_text(content, encoding="utf-8")
 
 
@@ -39,21 +59,38 @@ def patch_ios() -> None:
         plist = plistlib.load(file)
 
     url_types = plist.setdefault("CFBundleURLTypes", [])
-    for entry in url_types:
-        schemes = entry.get("CFBundleURLSchemes", [])
-        if SCHEME in schemes:
-            return
-
-    url_types.append({
-        "CFBundleURLName": "com.nexus.mobile.oauth",
-        "CFBundleURLSchemes": [SCHEME],
-    })
+    has_scheme = any(
+        SCHEME in entry.get("CFBundleURLSchemes", [])
+        for entry in url_types
+    )
+    if not has_scheme:
+        url_types.append({
+            "CFBundleURLName": f"{APPLICATION_ID}.oauth",
+            "CFBundleURLSchemes": [SCHEME],
+        })
 
     with info.open("wb") as file:
         plistlib.dump(plist, file, sort_keys=False)
+
+    project = ROOT / "ios" / "Runner.xcodeproj" / "project.pbxproj"
+    if not project.exists():
+        raise SystemExit("iOS Xcode project was not generated")
+
+    project_content = project.read_text(encoding="utf-8")
+    project_content, count = re.subn(
+        r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)[^;]+;',
+        lambda match: match.group(1) + APPLICATION_ID + (
+            ".RunnerTests;" if ".RunnerTests" in match.group(0) else ";"
+        ),
+        project_content,
+    )
+    if count == 0:
+        raise SystemExit("Could not find PRODUCT_BUNDLE_IDENTIFIER in Xcode project")
+    project.write_text(project_content, encoding="utf-8")
 
 
 if __name__ == "__main__":
     patch_android()
     patch_ios()
-    print("Configured Telegram OAuth redirect scheme: nexusmobile://oauth/callback")
+    print(f"Configured Android application ID and iOS bundle ID: {APPLICATION_ID}")
+    print(f"Configured Telegram OAuth redirect scheme: {SCHEME}://oauth/callback")
