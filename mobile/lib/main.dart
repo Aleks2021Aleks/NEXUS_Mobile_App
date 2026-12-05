@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'services/nexus_api.dart';
+
 void main() => runApp(const NexusApp());
 
 class NexusApp extends StatelessWidget {
@@ -34,6 +36,68 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int selected = 0;
   static const gold = Color(0xFFFFC247);
+  final NexusApi _api = NexusApi();
+  bool _checking = true;
+  bool _serverOnline = false;
+  Map<String, dynamic>? _profile;
+  String _connectionMessage = 'Перевіряємо сервер NEXUS…';
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshConnection();
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshConnection() async {
+    setState(() {
+      _checking = true;
+      _connectionMessage = 'Перевіряємо сервер NEXUS…';
+    });
+    try {
+      final online = await _api.health();
+      Map<String, dynamic>? profile;
+      if (online) {
+        profile = await _api.loadProfile();
+      }
+      if (!mounted) return;
+      setState(() {
+        _serverOnline = online;
+        _profile = profile;
+        _checking = false;
+        _connectionMessage = !online
+            ? 'Сервер поки недоступний'
+            : profile == null
+                ? 'Сервер онлайн · Telegram-акаунт ще не підключено'
+                : 'Сервер онлайн · профіль синхронізовано';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _serverOnline = false;
+        _profile = null;
+        _checking = false;
+        _connectionMessage = 'Не вдалося перевірити підключення';
+      });
+    }
+  }
+
+  String _value(Object? value) {
+    if (value == null) return '—';
+    if (value is num) return value.toString();
+    return value.toString();
+  }
+
+  String _levelValue() {
+    final level = _profile?['level'];
+    if (level is Map) return _value(level['level']);
+    return '—';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,13 +105,19 @@ class _HomeScreenState extends State<HomeScreen> {
       _overview(),
       const _ComingSoon(title: 'Завдання', subtitle: 'Завдання та нагороди синхронізуються з вашим NEXUS-профілем.'),
       const _ComingSoon(title: 'Реактор', subtitle: 'Gold Reactor буде підключено до чинного ігрового API.'),
-      const _ComingSoon(title: 'Профіль', subtitle: 'Вхід через Telegram та синхронізація профілю ще налаштовуються.'),
+      const _ComingSoon(title: 'Профіль', subtitle: 'Безпечний вхід через Telegram та синхронізація акаунта готуються.'),
     ];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF080B14),
         title: const Row(children: [Icon(Icons.hexagon, color: gold), SizedBox(width: 10), Text('NEXUS', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2))]),
-        actions: [IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_none))],
+        actions: [
+          IconButton(
+            tooltip: 'Оновити підключення',
+            onPressed: _checking ? null : _refreshConnection,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: SafeArea(child: pages[selected]),
       bottomNavigationBar: NavigationBar(
@@ -84,26 +154,47 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 20),
       const Text('МІЙ ПРОГРЕС', style: TextStyle(color: Colors.white60, fontSize: 12, letterSpacing: 1.5, fontWeight: FontWeight.bold)),
       const SizedBox(height: 12),
-      const Row(children: [
-        Expanded(child: _StatCard(icon: Icons.stars, title: 'Points', value: '—')),
-        SizedBox(width: 12), Expanded(child: _StatCard(icon: Icons.currency_bitcoin, title: 'NEXUS', value: '—')),
+      Row(children: [
+        Expanded(child: _StatCard(icon: Icons.stars, title: 'Points', value: _value(_profile?['points']))),
+        const SizedBox(width: 12),
+        Expanded(child: _StatCard(icon: Icons.currency_bitcoin, title: 'NEXUS', value: _value(_profile?['nexus_balance'] ?? _profile?['nxs']))),
       ]),
       const SizedBox(height: 12),
-      const Row(children: [
-        Expanded(child: _StatCard(icon: Icons.military_tech, title: 'Рівень', value: '—')),
-        SizedBox(width: 12), Expanded(child: _StatCard(icon: Icons.people_alt_outlined, title: 'Реферали', value: '—')),
+      Row(children: [
+        Expanded(child: _StatCard(icon: Icons.military_tech, title: 'Рівень', value: _levelValue())),
+        const SizedBox(width: 12),
+        Expanded(child: _StatCard(icon: Icons.people_alt_outlined, title: 'Реферали', value: _value(_profile?['referral_count']))),
       ]),
       const SizedBox(height: 18),
       Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(color: const Color(0xFF141B2B), borderRadius: BorderRadius.circular(16)),
-        child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.lock_clock, color: gold), SizedBox(width: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(
+            _checking ? Icons.sync : _serverOnline ? Icons.cloud_done : Icons.cloud_off,
+            color: _serverOnline ? Colors.greenAccent : gold,
+          ),
+          const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Підключення акаунта', style: TextStyle(fontWeight: FontWeight.bold)),
-            SizedBox(height: 5), Text('Показники з’являться після безпечного входу через Telegram та підключення до чинного NEXUS API.', style: TextStyle(color: Colors.white60, height: 1.4)),
+            const Text('Підключення NEXUS', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 5),
+            Text(_connectionMessage, style: const TextStyle(color: Colors.white60, height: 1.4)),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _checking ? null : _refreshConnection,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Перевірити знову'),
+              ),
+            ),
           ])),
         ]),
+      ),
+      const SizedBox(height: 14),
+      const Text(
+        'Баланс та прогрес не підміняються тестовими значеннями. Вони з’являться після безпечного входу через Telegram.',
+        style: TextStyle(color: Colors.white38, height: 1.4, fontSize: 12),
       ),
     ],
   );
