@@ -18,11 +18,11 @@ def patch_android() -> None:
     if marker in content:
         return
 
-    insertion = f'        manifestPlaceholders["appAuthRedirectScheme"] = "{SCHEME}"\n'
     if gradle.name.endswith(".kts"):
-        needle = "    defaultConfig {\n"
+        insertion = f'        manifestPlaceholders["appAuthRedirectScheme"] = "{SCHEME}"\n'
     else:
-        needle = "    defaultConfig {\n"
+        insertion = f'        manifestPlaceholders = [appAuthRedirectScheme: "{SCHEME}"]\n'
+    needle = "    defaultConfig {\n"
     if needle not in content:
         raise SystemExit(f"Could not find defaultConfig block in {gradle}")
     content = content.replace(needle, needle + insertion, 1)
