@@ -80,6 +80,48 @@ def patch_android() -> None:
 
     gradle.write_text(content, encoding="utf-8")
 
+    # Flutter plugins such as flutter_appauth compile as separate Android
+    # library modules. Override their Android Gradle extension as well;
+    # changing only :app leaves those plugins on Flutter's default SDK (33).
+    root_candidates = [
+        ROOT / "android" / "build.gradle.kts",
+        ROOT / "android" / "build.gradle",
+    ]
+    root_gradle = next((path for path in root_candidates if path.exists()), None)
+    if root_gradle is None:
+        raise SystemExit("Android root Gradle file was not generated")
+
+    root_content = root_gradle.read_text(encoding="utf-8")
+    marker = "// NEXUS_COMPILE_SDK_OVERRIDE"
+    if marker not in root_content:
+        if root_gradle.name.endswith(".kts"):
+            override = (
+                "\n" + marker + "\n"
+                + "subprojects {\n"
+                + "    afterEvaluate {\n"
+                + "        val androidExtension = extensions.findByName(\"android\")\n"
+                + "        if (androidExtension != null) {\n"
+                + "            androidExtension.javaClass\n"
+                + "                .getMethod(\"setCompileSdkVersion\", Integer.TYPE)\n"
+                + "                .invoke(androidExtension, 35)\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n"
+            )
+        else:
+            override = (
+                "\n" + marker + "\n"
+                + "subprojects {\n"
+                + "    afterEvaluate {\n"
+                + "        def androidExtension = extensions.findByName('android')\n"
+                + "        if (androidExtension != null) {\n"
+                + "            androidExtension.compileSdkVersion 35\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n"
+            )
+        root_gradle.write_text(root_content + override, encoding="utf-8")
+
 
 def patch_ios() -> None:
     info = ROOT / "ios" / "Runner" / "Info.plist"
