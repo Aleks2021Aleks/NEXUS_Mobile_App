@@ -46,13 +46,17 @@ def patch_android() -> None:
         raise SystemExit(f"Could not set compileSdk to 35 in {gradle}")
 
     app_id_pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
-    replacement = (
-        f'\1applicationId = "{APPLICATION_ID}"'
-        if is_kts else f'\1applicationId "{APPLICATION_ID}"'
-    )
-
     if re.search(app_id_pattern, content):
-        content = re.sub(app_id_pattern, replacement, content, count=1)
+        content = re.sub(
+            app_id_pattern,
+            lambda match: (
+                match.group(1) + f'applicationId = "{APPLICATION_ID}"'
+                if is_kts else
+                match.group(1) + f'applicationId "{APPLICATION_ID}"'
+            ),
+            content,
+            count=1,
+        )
     else:
         needle = "    defaultConfig {\n"
         if needle not in content:
