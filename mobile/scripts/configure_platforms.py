@@ -18,6 +18,31 @@ def patch_android() -> None:
 
     content = gradle.read_text(encoding="utf-8")
     is_kts = gradle.name.endswith(".kts")
+
+    # flutter_appauth's AndroidX dependencies require compileSdk 34+.
+    if is_kts:
+        content, count = re.subn(
+            r'(?m)^([ \\t]*)compileSdk\\s*=\\s*[^\\n]+',
+            r'\\g<1>compileSdk = 35',
+            content,
+            count=1,
+        )
+    else:
+        content, count = re.subn(
+            r'(?m)^([ \\t]*)compileSdkVersion\\s+[^\\n]+',
+            r'\\g<1>compileSdkVersion 35',
+            content,
+            count=1,
+        )
+        if count == 0:
+            content, count = re.subn(
+                r'(?m)^([ \\t]*)compileSdk\\s+[^\\n]+',
+                r'\\g<1>compileSdk 35',
+                content,
+                count=1,
+            )
+    if count == 0:
+        raise SystemExit(f"Could not set compileSdk to 35 in {gradle}")
     app_id_pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
     replacement = (
         f'\\1applicationId = "{APPLICATION_ID}"'
