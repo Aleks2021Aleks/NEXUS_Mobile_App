@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_appauth/flutter_appauth.dart';
 
 import 'services/nexus_api.dart';
 
@@ -37,7 +38,9 @@ class _HomeScreenState extends State<HomeScreen> {
   int selected = 0;
   static const gold = Color(0xFFFFC247);
   final NexusApi _api = NexusApi();
+  final FlutterAppAuth _appAuth = FlutterAppAuth();
   bool _checking = true;
+  bool _signingIn = false;
   bool _serverOnline = false;
   Map<String, dynamic>? _profile;
   String _connectionMessage = 'Перевіряємо сервер NEXUS…';
@@ -84,6 +87,51 @@ class _HomeScreenState extends State<HomeScreen> {
         _checking = false;
         _connectionMessage = 'Не вдалося перевірити підключення';
       });
+    }
+  }
+
+
+  Future<void> _signInWithTelegram() async {
+    setState(() => _signingIn = true);
+    try {
+      final config = await _api.telegramLoginConfig();
+      final response = await _appAuth.authorize(
+        AuthorizationRequest(
+          config['client_id'] as String,
+          config['redirect_uri'] as String,
+          discoveryUrl: config['discovery_url'] as String,
+          scopes: (config['scopes'] as List).cast<String>(),
+        ),
+      );
+
+      if (response == null ||
+          response.authorizationCode == null ||
+          response.codeVerifier == null ||
+          response.nonce == null) {
+        throw StateError('Telegram did not complete authorization');
+      }
+
+      await _api.exchangeTelegramCode(
+        code: response.authorizationCode!,
+        codeVerifier: response.codeVerifier!,
+        nonce: response.nonce!,
+        redirectUri: config['redirect_uri'] as String,
+      );
+      await _refreshConnection();
+    } on FlutterAppAuthUserCancelledException {
+      if (mounted) {
+        setState(() => _connectionMessage = 'Вхід через Telegram скасовано');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _connectionMessage =
+            'Telegram Login ще не налаштований або вхід не завершився');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не вдалося увійти через Telegram')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
     }
   }
 
@@ -180,6 +228,23 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 5),
             Text(_connectionMessage, style: const TextStyle(color: Colors.white60, height: 1.4)),
             const SizedBox(height: 10),
+            if (_serverOnline && _profile == null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _signingIn ? null : _signInWithTelegram,
+                  icon: _signingIn
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.telegram),
+                  label: Text(_signingIn ? 'Підключення…' : 'Увійти через Telegram'),
+                ),
+              ),
+            ],
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
