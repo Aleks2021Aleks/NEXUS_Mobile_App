@@ -28,6 +28,9 @@ jobs:
       - name: Generate native platform projects
         working-directory: mobile
         run: flutter create --platforms=android,ios --project-name nexus_mobile .
+      - name: Configure Telegram OAuth redirect
+        working-directory: mobile
+        run: python3 scripts/configure_platforms.py
       - name: Install dependencies
         working-directory: mobile
         run: flutter pub get
