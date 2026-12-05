@@ -40,6 +40,9 @@ jobs:
       - name: Build Android APK
         working-directory: mobile
         run: flutter build apk --debug
+      - name: Print Android debug signing fingerprint
+        working-directory: mobile/android
+        run: ./gradlew signingReport
       - name: Upload Android test APK
         uses: actions/upload-artifact@v4
         with:
