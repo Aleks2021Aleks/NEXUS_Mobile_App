@@ -104,8 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-      if (response == null ||
-          response.authorizationCode == null ||
+      if (response.authorizationCode == null ||
           response.codeVerifier == null ||
           response.nonce == null) {
         throw StateError('Telegram did not complete authorization');
