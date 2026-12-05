@@ -22,31 +22,33 @@ def patch_android() -> None:
     # flutter_appauth's AndroidX dependencies require compileSdk 34+.
     if is_kts:
         content, count = re.subn(
-            r'(?m)^([ \\t]*)compileSdk\\s*=\\s*[^\\n]+',
-            r'\\g<1>compileSdk = 35',
+            r'(?m)^([ \t]*)compileSdk\s*=\s*[^\n]+',
+            r'\g<1>compileSdk = 35',
             content,
             count=1,
         )
     else:
         content, count = re.subn(
-            r'(?m)^([ \\t]*)compileSdkVersion\\s+[^\\n]+',
-            r'\\g<1>compileSdkVersion 35',
+            r'(?m)^([ \t]*)compileSdkVersion\s+[^\n]+',
+            r'\g<1>compileSdkVersion 35',
             content,
             count=1,
         )
         if count == 0:
             content, count = re.subn(
-                r'(?m)^([ \\t]*)compileSdk\\s+[^\\n]+',
-                r'\\g<1>compileSdk 35',
+                r'(?m)^([ \t]*)compileSdk\s*=?\s*[^\n]+',
+                r'\g<1>compileSdk 35',
                 content,
                 count=1,
             )
+
     if count == 0:
         raise SystemExit(f"Could not set compileSdk to 35 in {gradle}")
+
     app_id_pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
     replacement = (
-        f'\\1applicationId = "{APPLICATION_ID}"'
-        if is_kts else f'\\1applicationId "{APPLICATION_ID}"'
+        f'\1applicationId = "{APPLICATION_ID}"'
+        if is_kts else f'\1applicationId "{APPLICATION_ID}"'
     )
 
     if re.search(app_id_pattern, content):
