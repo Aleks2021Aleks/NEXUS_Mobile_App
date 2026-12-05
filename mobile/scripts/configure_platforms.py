@@ -80,9 +80,9 @@ def patch_android() -> None:
 
     gradle.write_text(content, encoding="utf-8")
 
-    # Flutter plugins such as flutter_appauth compile as separate Android
-    # library modules. Override their Android Gradle extension as well;
-    # changing only :app leaves those plugins on Flutter's default SDK (33).
+    # Configure each Android module as soon as its Android plugin is applied.
+    # Do not use afterEvaluate: Flutter/Gradle may already have evaluated a
+    # subproject by the time this root build script is configured.
     root_candidates = [
         ROOT / "android" / "build.gradle.kts",
         ROOT / "android" / "build.gradle",
@@ -97,22 +97,36 @@ def patch_android() -> None:
         if root_gradle.name.endswith(".kts"):
             override = (
                 "\n" + marker + "\n"
-                + "subprojects {\n"
-                + "    afterEvaluate {\n"
-                + "        val androidExtension = extensions.findByName(\"android\")\n"
-                + "        if (androidExtension != null) {\n"
-                + "            androidExtension.javaClass\n"
-                + "                .getMethod(\"setCompileSdkVersion\", Integer.TYPE)\n"
-                + "                .invoke(androidExtension, 35)\n"
-                + "        }\n"
-                + "    }\n"
-                + "}\n"
+                + 'subprojects {\n'
+                + '    plugins.withId("com.android.application") {\n'
+                + '        val androidExtension = extensions.findByName("android")\n'
+                + '        if (androidExtension != null) {\n'
+                + '            androidExtension.javaClass\n'
+                + '                .getMethod("setCompileSdkVersion", Integer.TYPE)\n'
+                + '                .invoke(androidExtension, 35)\n'
+                + '        }\n'
+                + '    }\n'
+                + '    plugins.withId("com.android.library") {\n'
+                + '        val androidExtension = extensions.findByName("android")\n'
+                + '        if (androidExtension != null) {\n'
+                + '            androidExtension.javaClass\n'
+                + '                .getMethod("setCompileSdkVersion", Integer.TYPE)\n'
+                + '                .invoke(androidExtension, 35)\n'
+                + '        }\n'
+                + '    }\n'
+                + '}\n'
             )
         else:
             override = (
                 "\n" + marker + "\n"
                 + "subprojects {\n"
-                + "    afterEvaluate {\n"
+                + "    plugins.withId('com.android.application') {\n"
+                + "        def androidExtension = extensions.findByName('android')\n"
+                + "        if (androidExtension != null) {\n"
+                + "            androidExtension.compileSdkVersion 35\n"
+                + "        }\n"
+                + "    }\n"
+                + "    plugins.withId('com.android.library') {\n"
                 + "        def androidExtension = extensions.findByName('android')\n"
                 + "        if (androidExtension != null) {\n"
                 + "            androidExtension.compileSdkVersion 35\n"
