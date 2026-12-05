@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -6,7 +7,9 @@ from urllib.parse import parse_qsl, urlencode
 
 import httpx
 import jwt
+from jwt import PyJWKClient
 from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,13 +17,26 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_secret_key: str = ""
     telegram_bot_token: str = ""
+    telegram_oidc_client_id: str = ""
+    telegram_oidc_client_secret: str = ""
+    telegram_oidc_redirect_uri: str = "nexusmobile://oauth/callback"
     nexus_bot_api_base_url: str = ""
     nexus_bot_api_shared_secret: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
+class TelegramCodeExchange(BaseModel):
+    code: str
+    code_verifier: str
+    nonce: str
+    redirect_uri: str
+
+
 settings = Settings()
-app = FastAPI(title="NEXUS Mobile API", version="0.2.0")
+app = FastAPI(title="NEXUS Mobile API", version="0.3.0")
+TELEGRAM_OIDC_ISSUER = "https://oauth.telegram.org"
+TELEGRAM_OIDC_DISCOVERY = f"{TELEGRAM_OIDC_ISSUER}/.well-known/openid-configuration"
+TELEGRAM_OIDC_JWKS = f"{TELEGRAM_OIDC_ISSUER}/.well-known/jwks.json"
 
 
 def verify_telegram_webapp_data(init_data: str, bot_token: str, max_age_seconds: int = 86400) -> dict:
@@ -130,11 +146,84 @@ async def _proxy_bot_get(path: str, telegram_user_id: int):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "nexus-mobile-api", "version": "0.2.0"}
+    return {"status": "ok", "service": "nexus-mobile-api", "version": "0.3.0"}
+
+
+@app.get("/api/v1/auth/telegram/config")
+async def telegram_login_config():
+    if not settings.telegram_oidc_client_id:
+        raise HTTPException(status_code=503, detail="Telegram Login is not configured")
+    return {
+        "client_id": settings.telegram_oidc_client_id,
+        "issuer": TELEGRAM_OIDC_ISSUER,
+        "discovery_url": TELEGRAM_OIDC_DISCOVERY,
+        "redirect_uri": settings.telegram_oidc_redirect_uri,
+        "scopes": ["openid", "profile"],
+    }
+
+
+@app.post("/api/v1/auth/telegram/exchange")
+async def telegram_oidc_exchange(payload: TelegramCodeExchange):
+    if not settings.telegram_oidc_client_id or not settings.telegram_oidc_client_secret:
+        raise HTTPException(status_code=503, detail="Telegram Login credentials are not configured")
+    if not settings.telegram_bot_token:
+        raise HTTPException(status_code=503, detail="NEXUS bot connection is not configured")
+    if payload.redirect_uri != settings.telegram_oidc_redirect_uri:
+        raise HTTPException(status_code=400, detail="Unexpected Telegram redirect URI")
+    if not payload.code or not (43 <= len(payload.code_verifier) <= 128) or not payload.nonce:
+        raise HTTPException(status_code=400, detail="Invalid Telegram authorization response")
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            token_response = await client.post(
+                f"{TELEGRAM_OIDC_ISSUER}/token",
+                auth=(settings.telegram_oidc_client_id, settings.telegram_oidc_client_secret),
+                data={
+                    "grant_type": "authorization_code",
+                    "code": payload.code,
+                    "redirect_uri": payload.redirect_uri,
+                    "client_id": settings.telegram_oidc_client_id,
+                    "code_verifier": payload.code_verifier,
+                },
+                headers={"Accept": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Telegram authorization service is unavailable") from exc
+
+    if token_response.status_code != 200:
+        raise HTTPException(status_code=401, detail="Telegram authorization code could not be exchanged")
+    token_data = token_response.json()
+    id_token = token_data.get("id_token")
+    if not id_token:
+        raise HTTPException(status_code=401, detail="Telegram did not return an ID token")
+
+    try:
+        jwks_client = PyJWKClient(TELEGRAM_OIDC_JWKS)
+        signing_key = await asyncio.to_thread(jwks_client.get_signing_key_from_jwt, id_token)
+        claims = jwt.decode(
+            id_token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=settings.telegram_oidc_client_id,
+            issuer=TELEGRAM_OIDC_ISSUER,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Telegram ID token is invalid") from exc
+
+    if not hmac.compare_digest(str(claims.get("nonce", "")), payload.nonce):
+        raise HTTPException(status_code=401, detail="Telegram login nonce does not match")
+    raw_user_id = claims.get("id") or claims.get("sub")
+    try:
+        telegram_user_id = int(raw_user_id)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Telegram user ID is invalid") from exc
+
+    return _issue_session(telegram_user_id)
 
 
 @app.post("/api/v1/auth/telegram")
-async def telegram_login(x_telegram_init_data: str = Header(default="", alias="X-Telegram-Init-Data")):
+async def telegram_webapp_login(x_telegram_init_data: str = Header(default="", alias="X-Telegram-Init-Data")):
     if not x_telegram_init_data:
         raise HTTPException(status_code=401, detail="Telegram init data is required")
     user = verify_telegram_webapp_data(x_telegram_init_data, settings.telegram_bot_token)
