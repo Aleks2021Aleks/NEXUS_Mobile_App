@@ -38,7 +38,19 @@ jobs:
         working-directory: mobile
         run: flutter analyze
       - name: Install Android SDK Platform 35
-        run: yes | sdkmanager --licenses >/dev/null && sdkmanager "platforms;android-35"
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $SDK_ROOT"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35"
       - name: Build Android APK
         working-directory: mobile
         run: flutter build apk --debug
