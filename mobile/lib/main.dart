@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_appauth/flutter_appauth.dart';
 
@@ -38,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int selected = 0;
   static const gold = Color(0xFFFFC247);
   final NexusApi _api = NexusApi();
-  final FlutterAppAuth _appAuth = FlutterAppAuth();
+  final FlutterAppAuth _appAuth = const FlutterAppAuth();
   bool _checking = true;
   bool _signingIn = false;
   bool _serverOnline = false;
