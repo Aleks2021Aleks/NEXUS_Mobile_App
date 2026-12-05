@@ -1,0 +1,66 @@
+name: NEXUS Mobile CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Analyze and build Android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate native platform projects
+        working-directory: mobile
+        run: flutter create --platforms=android,ios --project-name nexus_mobile .
+      - name: Install dependencies
+        working-directory: mobile
+        run: flutter pub get
+      - name: Analyze
+        working-directory: mobile
+        run: flutter analyze
+      - name: Build Android APK
+        working-directory: mobile
+        run: flutter build apk --debug
+      - name: Upload Android test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-mobile-android-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+  ios:
+    name: Build iOS simulator app
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate native platform projects
+        working-directory: mobile
+        run: flutter create --platforms=android,ios --project-name nexus_mobile .
+      - name: Install dependencies
+        working-directory: mobile
+        run: flutter pub get
+      - name: Build iOS without code signing
+        working-directory: mobile
+        run: flutter build ios --simulator --no-codesign
