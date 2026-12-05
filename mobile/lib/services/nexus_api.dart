@@ -24,6 +24,51 @@ class NexusApi {
     return body is Map && body['status'] == 'ok';
   }
 
+  Future<Map<String, dynamic>> telegramLoginConfig() async {
+    final response = await _client
+        .get(Uri.parse('$baseUrl/api/v1/auth/telegram/config'))
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw Exception('Telegram Login is not configured (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid Telegram Login configuration');
+    }
+    return decoded;
+  }
+
+  Future<String> exchangeTelegramCode({
+    required String code,
+    required String codeVerifier,
+    required String nonce,
+    required String redirectUri,
+  }) async {
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/api/v1/auth/telegram/exchange'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'code': code,
+            'code_verifier': codeVerifier,
+            'nonce': nonce,
+            'redirect_uri': redirectUri,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw Exception('Telegram sign-in failed (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['access_token'] is! String) {
+      throw const FormatException('Invalid NEXUS session response');
+    }
+    final token = decoded['access_token'] as String;
+    await saveAccessToken(token);
+    return token;
+  }
+
   Future<void> saveAccessToken(String token) =>
       _storage.write(key: _tokenKey, value: token);
 
